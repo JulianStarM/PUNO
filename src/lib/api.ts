@@ -101,18 +101,55 @@ const MOCK: Anuncio[] = [
 ];
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  
+  const headers: Record<string, string> = {
+    "Accept": "application/json",
+    ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+  };
+
+  if (!(init?.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const options: RequestInit = {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
-  });
-  if (!res.ok) throw new Error(`API ${res.status}`);
+    headers: {
+      ...headers,
+      ...(init?.headers || {}),
+    },
+    credentials: "include", // Required for Sanctum cookie auth
+  };
+
+  const res = await fetch(`${API_URL}${path}`, options);
+  
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => null);
+    throw new Error(errorData?.message || `API Error: ${res.status}`);
+  }
+  
+  // Si no hay contenido (ej. logout), retornar vacio
+  if (res.status === 204) return {} as T;
+  
   return res.json();
+}
+
+export async function csrfCookie() {
+  if (USE_MOCK) return;
+  // Llamar al endpoint de Sanctum para establecer la cookie XSRF-TOKEN
+  const res = await fetch(`${API_URL.replace('/api', '')}/sanctum/csrf-cookie`, {
+    method: "GET",
+    headers: { "Accept": "application/json" },
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to initialize CSRF");
 }
 
 export async function listarAnuncios(params: {
   categoria?: Categoria | "todos";
   q?: string;
   distrito?: string;
+  estado?: string;
   destacadosPrimero?: boolean;
 } = {}): Promise<Anuncio[]> {
   if (USE_MOCK) {
@@ -129,14 +166,131 @@ export async function listarAnuncios(params: {
     return r;
   }
   const qs = new URLSearchParams(params as Record<string, string>).toString();
-  return req<Anuncio[]>(`/anuncios.php?${qs}`);
+  const response = await req<Anuncio[] | { data: Anuncio[] }>(`/anuncios?${qs}`);
+  // Handle paginated or unpaginated response
+  return Array.isArray(response) ? response : response.data;
 }
 
 export async function obtenerAnuncio(id: number): Promise<Anuncio | null> {
   if (USE_MOCK) return MOCK.find((a) => a.id === id) ?? null;
-  return req<Anuncio>(`/anuncio.php?id=${id}`);
+  return req<Anuncio>(`/anuncios/${id}`);
 }
 
+export async function obtenerCategorias(): Promise<any[]> {
+  if (USE_MOCK) return [];
+  return req<any[]>('/categorias');
+}
+
+export async function obtenerPlanes(): Promise<Plan[]> {
+  if (USE_MOCK) return PLANES;
+  return req<Plan[]>('/planes');
+}
+
+// ==========================================
+// User Profile & Auth
+// ==========================================
+
+export async function getUserProfile() {
+  if (USE_MOCK) return { id: 1, nombre: 'Demo User', email: 'demo@demo.com', rol: 'user' };
+  const data = await req<{user: any}>('/auth/me');
+  return data.user;
+}
+
+// ==========================================
+// Anuncios & Pagos
+// ==========================================
+
+export async function crearAnuncio(data: any) {
+  if (USE_MOCK) return { anuncio: { id: Date.now(), ...data }, message: "Mock creado" };
+  return req<any>('/anuncios', {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function subirFotosAnuncio(anuncioId: number | string, files: File[]) {
+  if (USE_MOCK) return { message: "Mock imagenes subidas" };
+  const fd = new FormData();
+  files.forEach((file) => {
+    fd.append("imagenes[]", file);
+  });
+  return req<any>(`/anuncios/${anuncioId}/imagenes`, {
+    method: "POST",
+    body: fd,
+  });
+}
+
+export async function crearPago(formData: FormData) {
+  if (USE_MOCK) return { message: "Mock pago creado" };
+  return req<any>('/pagos', {
+    method: "POST",
+    body: formData,
+  });
+}
+
+// ==========================================
+// Admin
+// ==========================================
+
+export async function getAdminDashboard() {
+  if (USE_MOCK) return { ingresos_mes: 1500, anuncios_activos: 120, anuncios_pendientes: 5, pagos_pendientes: 3, usuarios_total: 42 };
+  return req<any>('/admin/dashboard');
+}
+
+export async function getAdminAnuncios(params?: { estado?: string; per_page?: number }) {
+  if (USE_MOCK) return { data: MOCK, meta: { current_page: 1, last_page: 1, total: MOCK.length } };
+  const qs = params ? new URLSearchParams(params as Record<string, string>).toString() : '';
+  return req<{data: Anuncio[], meta: any}>(`/admin/anuncios?${qs}`);
+}
+
+export async function aprobarAnuncio(id: number) {
+  if (USE_MOCK) return { message: "Aprobado mock" };
+  return req<{anuncio: Anuncio, message: string}>(`/admin/anuncios/${id}/aprobar`, { method: "PUT" });
+}
+
+export async function rechazarAnuncio(id: number, motivo?: string) {
+  if (USE_MOCK) return { message: "Rechazado mock" };
+  return req<{anuncio: Anuncio, message: string}>(`/admin/anuncios/${id}/rechazar`, {
+    method: "PUT",
+    body: JSON.stringify({ motivo }),
+  });
+}
+
+export async function getAdminPagos(params?: { estado?: string; per_page?: number }) {
+  if (USE_MOCK) return { data: [], meta: { current_page: 1, last_page: 1, total: 0 } };
+  const qs = params ? new URLSearchParams(params as Record<string, string>).toString() : '';
+  return req<{data: any[], meta: any}>(`/admin/pagos?${qs}`);
+}
+
+export async function validarPago(id: number, notas?: string) {
+  if (USE_MOCK) return { message: "Validado mock" };
+  return req<any>(`/admin/pagos/${id}/validar`, {
+    method: "PUT",
+    body: JSON.stringify({ notas }),
+  });
+}
+
+export async function rechazarPago(id: number, motivo?: string) {
+  if (USE_MOCK) return { message: "Rechazado mock" };
+  return req<any>(`/admin/pagos/${id}/rechazar`, {
+    method: "PUT",
+    body: JSON.stringify({ motivo }),
+  });
+}
+
+export function getImageUrl(url: string | null | undefined): string {
+  if (!url) return "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&h=600&q=80";
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+    return url;
+  }
+  const cleanUrl = url.startsWith("/") ? url : `/${url}`;
+  const backendBase = API_URL.replace(/\/api$/, "");
+  return `${backendBase}${cleanUrl}`;
+}
+
+// ==========================================
+// Mock Data definitions below
+// ==========================================
 export type Plan = {
   id: "basico" | "destacado" | "premium";
   nombre: string;
@@ -165,3 +319,4 @@ export const PLANES: Plan[] = [
     destacado: true, premium: true,
   },
 ];
+

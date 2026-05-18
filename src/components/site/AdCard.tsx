@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { MapPin, Eye, Crown, Star, BadgeCheck } from "lucide-react";
-import type { Anuncio } from "@/lib/api";
+import { type Anuncio, getImageUrl } from "@/lib/api";
 
 const CAT_LABEL: Record<Anuncio["categoria"], string> = {
   cuartos: "Cuarto",
@@ -8,8 +8,22 @@ const CAT_LABEL: Record<Anuncio["categoria"], string> = {
   servicios: "Servicio",
 };
 
-export function AdCard({ a }: { a: Anuncio }) {
-  const isPremium = a.premium;
+export function AdCard({ a }: { a: any }) {
+  const isPremium = a.destacado || a.premium || a.plan?.destacado;
+  
+  // Safe image resolution for mock (a.imagenes) and live puno2 (a.fotos)
+  const rawImg = a.fotos && a.fotos.length > 0
+    ? a.fotos[0].url
+    : (a.imagenes && a.imagenes.length > 0 ? a.imagenes[0] : null);
+  const imageUrl = getImageUrl(rawImg);
+
+  // Dynamic category name
+  const catLabel = a.categoria?.nombre || a.categoria || "Anuncio";
+
+  // Dynamic user name
+  const userName = a.usuario?.nombre || a.user?.nombre || "Usuario";
+  const isVerified = a.usuario?.verificado || a.user?.verificado || false;
+
   return (
     <Link
       to="/anuncio/$id"
@@ -20,7 +34,7 @@ export function AdCard({ a }: { a: Anuncio }) {
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-muted">
         <img
-          src={a.imagenes[0]}
+          src={imageUrl}
           alt={a.titulo}
           loading="lazy"
           className="h-full w-full object-cover transition group-hover:scale-105"
@@ -31,34 +45,42 @@ export function AdCard({ a }: { a: Anuncio }) {
               <Crown className="h-3 w-3" /> Premium
             </span>
           )}
-          {!isPremium && a.destacado && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">
-              <Star className="h-3 w-3" /> Destacado
+          <span className="rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70">
+            {catLabel}
+          </span>
+          {a.estado === "ocupado" && (
+            <span className="rounded-full bg-destructive text-destructive-foreground px-2 py-0.5 text-[11px] font-bold shadow">
+              Ocupado / Alquilado
             </span>
           )}
-          <span className="rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70">
-            {CAT_LABEL[a.categoria]}
-          </span>
+          {a.estado === "reservado" && (
+            <span className="rounded-full bg-amber-500 text-white px-2 py-0.5 text-[11px] font-bold shadow">
+              Reservado
+            </span>
+          )}
+          {a.estado === "publicado" && (catLabel.toLowerCase().includes("cuarto") || catLabel.toLowerCase().includes("inmueble")) && (
+            <span className="rounded-full bg-success text-success-foreground px-2 py-0.5 text-[11px] font-bold shadow">
+              Disponible
+            </span>
+          )}
         </div>
         {a.precio !== null && (
           <div className="absolute bottom-2 right-2 rounded-md bg-primary px-2 py-1 text-sm font-bold text-primary-foreground">
             S/ {a.precio}
-            {a.categoria === "trabajos" && <span className="ml-0.5 text-[10px] font-normal opacity-80">/mes</span>}
-            {a.categoria === "cuartos" && <span className="ml-0.5 text-[10px] font-normal opacity-80">/mes</span>}
           </div>
         )}
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <h3 className="line-clamp-2 text-sm font-semibold text-foreground">{a.titulo}</h3>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
-          <MapPin className="h-3 w-3" /> {a.ubicacion}
+          <MapPin className="h-3 w-3" /> {a.distrito || a.ubicacion || "Puno"}
         </div>
         <div className="mt-auto flex items-center justify-between pt-1 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1">
-            {a.usuario.verificado && <BadgeCheck className="h-3 w-3 text-accent" />}
-            {a.usuario.nombre}
+            {isVerified && <BadgeCheck className="h-3 w-3 text-accent" />}
+            {userName}
           </span>
-          <span className="inline-flex items-center gap-1"><Eye className="h-3 w-3" /> {a.vistas}</span>
+          <span className="inline-flex items-center gap-1"><Eye className="h-3 w-3" /> {a.visitas ?? 0}</span>
         </div>
       </div>
     </Link>

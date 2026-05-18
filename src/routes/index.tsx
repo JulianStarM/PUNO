@@ -7,11 +7,11 @@ import { AdCard } from "@/components/site/AdCard";
 import { listarAnuncios, type Categoria } from "@/lib/api";
 import { useQuery } from "@tanstack/react-query";
 
-type Search = { cat?: Categoria | "todos"; q?: string };
+type Search = { cat?: string; q?: string };
 
 export const Route = createFileRoute("/")({
   validateSearch: (s: Record<string, unknown>): Search => ({
-    cat: (s.cat as Search["cat"]) ?? "todos",
+    cat: (s.cat as string) ?? "todos",
     q: (s.q as string) ?? "",
   }),
   component: HomePage,
@@ -23,10 +23,11 @@ export const Route = createFileRoute("/")({
   }),
 });
 
-const CATS: { id: Categoria | "todos"; label: string; emoji: string }[] = [
+const CATS: { id: string; label: string; emoji: string }[] = [
   { id: "todos", label: "Todos", emoji: "🗂️" },
-  { id: "cuartos", label: "Cuartos", emoji: "🛏️" },
-  { id: "trabajos", label: "Trabajos", emoji: "💼" },
+  { id: "inmuebles", label: "Inmuebles", emoji: "🏢" },
+  { id: "vehiculos", label: "Vehículos", emoji: "🚗" },
+  { id: "empleos", label: "Empleos", emoji: "💼" },
   { id: "servicios", label: "Servicios", emoji: "🛠️" },
 ];
 
